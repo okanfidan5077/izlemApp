@@ -7,6 +7,13 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
+
+const PRISMA_ERROR_MAP: Record<string, [number, string]> = {
+  P2002: [HttpStatus.CONFLICT, 'A record with these values already exists'],
+  P2003: [HttpStatus.BAD_REQUEST, 'A related record does not exist'],
+  P2025: [HttpStatus.NOT_FOUND, 'Record not found'],
+};
 
 /**
  * Global exception filter that catches all HTTP exceptions
@@ -36,8 +43,19 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         message = (responseObj.message as string) || message;
         error = (responseObj.error as string) || this.getErrorName(status);
       }
+    } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
+      // Map common database errors; never expose query details to clients
+      const mapped = PRISMA_ERROR_MAP[exception.code];
+      if (mapped) {
+        [status, message] = mapped;
+        error = this.getErrorName(status);
+      }
+      this.logger.error(
+        `Database error ${exception.code}: ${exception.message}`,
+        exception.stack,
+      );
     } else if (exception instanceof Error) {
-      message = exception.message;
+      // Keep internal details in the server log only
       this.logger.error(
         `Unhandled exception: ${exception.message}`,
         exception.stack,

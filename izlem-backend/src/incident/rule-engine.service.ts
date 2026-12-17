@@ -46,16 +46,20 @@ export class RuleEngineService {
         return;
       }
 
-      // 2. Count incidents for this student+category within the semester
+      const semesterWindow = {
+        gte: semester.startDate,
+        lte: semester.endDate,
+      };
+
+      // 2. Count live (not soft-deleted) incidents for this student+category
+      //    within the semester
       const count = await this.prisma.incident.count({
         where: {
           schoolId,
           studentId,
           categoryId,
-          createdAt: {
-            gte: semester.startDate,
-            lte: semester.endDate,
-          },
+          deletedAt: null,
+          createdAt: semesterWindow,
         },
       });
 
@@ -63,17 +67,30 @@ export class RuleEngineService {
         `📊 Student ${studentId} has ${count} incident(s) for category ${categoryId} this semester`,
       );
 
-      // 3. Find rules that match this exact threshold count
+      // 3. Find rules whose threshold has been reached, that have not fired
+      //    for this student yet this semester. Using "reached" rather than
+      //    "exactly equal" means a rule still fires if the count skipped
+      //    past its threshold (e.g. rule added mid-semester), and the
+      //    per-semester check stops it firing twice when deleted incidents
+      //    bring the count back down and up again.
       const matchingRules = await this.prisma.disciplineRule.findMany({
         where: {
           schoolId,
           categoryId,
-          threshold: count,
+          threshold: { lte: count },
           isActive: true,
+          triggeredActions: {
+            none: {
+              studentId,
+              deletedAt: null,
+              createdAt: semesterWindow,
+            },
+          },
         },
         include: {
           category: true,
         },
+        orderBy: { threshold: 'asc' },
       });
 
       if (matchingRules.length === 0) {
@@ -91,12 +108,6 @@ export class RuleEngineService {
 
       // 5. Process each matching rule
       for (const rule of matchingRules) {
-        // Check if this rule was already triggered for this incident
-        const existing = await this.prisma.triggeredAction.findFirst({
-          where: { ruleId: rule.id, incidentId },
-        });
-        if (existing) continue;
-
         // Create TriggeredAction record
         const triggeredAction = await this.prisma.triggeredAction.create({
           data: {
@@ -138,8 +149,6 @@ export class RuleEngineService {
       this.logger.error(`Rule evaluation failed: ${msg}`, stack);
     }
   }
-
-  // ... existing code ...
 
   /**
    * Execute action-specific logic based on the rule type.
