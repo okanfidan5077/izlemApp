@@ -3,6 +3,7 @@ import {
   UnauthorizedException,
   ConflictException,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -43,6 +44,22 @@ export class AuthService {
       throw new ConflictException('Email already registered');
     }
 
+    // Parents link to a student of the same school, by ID or student number
+    let linkedStudentId: string | undefined;
+    if (registerDto.role === UserRole.PARENT) {
+      if (!registerDto.studentId) {
+        throw new BadRequestException('Parents must provide a student ID');
+      }
+      const student = await this.findStudentInSchool(
+        registerDto.schoolId,
+        registerDto.studentId,
+      );
+      if (!student) {
+        throw new BadRequestException('Student not found in this school');
+      }
+      linkedStudentId = student.id;
+    }
+
     // Hash password with bcrypt
     const hashedPassword = await bcrypt.hash(
       registerDto.password,
@@ -59,7 +76,9 @@ export class AuthService {
         schoolId: registerDto.schoolId,
         role: registerDto.role ?? UserRole.TEACHER,
         isActive: false,
-        ...(registerDto.studentId ? { studentId: registerDto.studentId } : {}),
+        ...(linkedStudentId
+          ? { students: { connect: { id: linkedStudentId } } }
+          : {}),
       },
       include: { school: true },
     });
@@ -202,8 +221,26 @@ export class AuthService {
    * Validate that a student ID exists in a school
    */
   async validateStudent(schoolId: string, studentId: string) {
-    const student = await this.prisma.student.findFirst({
-      where: { id: studentId, schoolId },
+    const student = await this.findStudentInSchool(schoolId, studentId);
+
+    if (!student) {
+      throw new NotFoundException('Student not found');
+    }
+
+    return student;
+  }
+
+  /**
+   * Find an active student of a school by internal ID or student number
+   */
+  private findStudentInSchool(schoolId: string, idOrStudentNo: string) {
+    const value = idOrStudentNo.trim();
+    return this.prisma.student.findFirst({
+      where: {
+        schoolId,
+        isActive: true,
+        OR: [{ id: value }, { studentNo: value }],
+      },
       select: {
         id: true,
         firstName: true,
@@ -213,11 +250,5 @@ export class AuthService {
         section: true,
       },
     });
-
-    if (!student) {
-      throw new NotFoundException('Student not found');
-    }
-
-    return student;
   }
 }

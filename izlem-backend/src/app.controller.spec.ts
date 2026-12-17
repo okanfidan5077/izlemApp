@@ -14,9 +14,8 @@ describe('AppController', () => {
     appController = app.get<AppController>(AppController);
   });
 
-  describe('root', () => {
-    it('should return "Hello World!"', () => {
-      expect(appController.getHello()).toBe('Hello World!');
-    });
+  it('reports ok status on the root and health routes', () => {
+    expect(appController.getRoot()).toMatchObject({ status: 'ok' });
+    expect(appController.getHealth()).toMatchObject({ status: 'ok' });
   });
 });

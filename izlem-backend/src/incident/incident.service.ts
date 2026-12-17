@@ -47,12 +47,14 @@ export class IncidentService {
     userId: string,
     dto: CreateIncidentDto,
   ): Promise<IncidentWithDetails> {
-    // Validate that user, student, and category exist
+    // Validate that user, student, and category exist in this school
     const [user, student, category] = await Promise.all([
-      this.prisma.user.findUnique({ where: { id: userId } }),
-      this.prisma.student.findUnique({ where: { id: dto.studentId } }),
-      this.prisma.infractionCategory.findUnique({
-        where: { id: dto.categoryId },
+      this.prisma.user.findFirst({ where: { id: userId, schoolId } }),
+      this.prisma.student.findFirst({
+        where: { id: dto.studentId, schoolId, isActive: true },
+      }),
+      this.prisma.infractionCategory.findFirst({
+        where: { id: dto.categoryId, schoolId, isActive: true },
       }),
     ]);
 

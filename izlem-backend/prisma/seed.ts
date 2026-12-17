@@ -24,6 +24,13 @@ async function main() {
   const password = await bcrypt.hash('password123', 10);
   const now = new Date();
 
+  // The current term always covers "now", so seeded incidents (which are
+  // dated relative to now) fall inside it and the rule engine can count them.
+  const DAY = 24 * 60 * 60 * 1000;
+  const termStart = new Date(now.getTime() - 60 * DAY);
+  const termEnd = new Date(now.getTime() + 60 * DAY);
+  const termName = `${termStart.getFullYear()}-${termEnd.getFullYear()} Current Term`;
+
   // ╔══════════════════════════════════════════════════════════════════════╗
   // ║  SCHOOL 1: İzlem Academy                                          ║
   // ╚══════════════════════════════════════════════════════════════════════╝
@@ -36,9 +43,9 @@ async function main() {
   // ── Semester ──
   await prisma.semesterConfig.create({
     data: {
-      name: '2024-2025 Fall Term',
-      startDate: new Date('2024-09-02'),
-      endDate: new Date('2025-01-17'),
+      name: termName,
+      startDate: termStart,
+      endDate: termEnd,
       isCurrent: true,
       schoolId: school1.id,
     },
@@ -401,9 +408,9 @@ async function main() {
   // ── Semester ──
   await prisma.semesterConfig.create({
     data: {
-      name: '2024-2025 Fall Term',
-      startDate: new Date('2024-09-09'),
-      endDate: new Date('2025-01-24'),
+      name: termName,
+      startDate: termStart,
+      endDate: termEnd,
       isCurrent: true,
       schoolId: school2.id,
     },
